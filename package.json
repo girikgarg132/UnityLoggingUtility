@@ -1,0 +1,25 @@
+{
+  "name": "com.girikgarg.loggingutility",
+  "displayName": "Logging Utility",
+  "version": "1.0.0",
+  "unity": "6000.0",
+  "unityRelease": "0f1",
+  "description": "Categorized, colored, strippable replacement for Debug.Log. Configure categories, colors, and per-level stripping by scripting define symbol in an editor window; GGLog and GGLogCategory are generated from a single version-controlled settings asset.",
+  "keywords": [
+    "log",
+    "logging",
+    "debug",
+    "console",
+    "codegen"
+  ],
+  "dependencies": {
+    "com.unity.test-framework": "1.6.0"
+  },
+  "author": {
+    "name": "Girik Garg"
+  },
+  "hideInEditor": false,
+  "licensesUrl": "https://github.com/girikgarg132/UnityLoggingUtility/blob/main/LICENSE",
+  "changelogUrl": "https://github.com/girikgarg132/UnityLoggingUtility/blob/main/CHANGELOG.md",
+  "documentationUrl": "https://github.com/girikgarg132/UnityLoggingUtility#readme"
+}
