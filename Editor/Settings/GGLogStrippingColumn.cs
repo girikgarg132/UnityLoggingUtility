@@ -4,8 +4,8 @@ using UnityEngine;
 namespace GirikGarg.LoggingUtility.Editor
 {
     /// <summary>
-    /// One column of the stripping matrix: a condition (a scripting define symbol, or a built-in condition) and the
-    /// levels it keeps. A level logs when any of its checked conditions is met.
+    /// One column of the stripping grid: a condition (a scripting define symbol, or a built-in condition), the levels it
+    /// keeps, and the switches it turns on by default. A row is on when any of its checked conditions is met.
     /// </summary>
     [Serializable]
     public sealed class GGLogStrippingColumn
@@ -19,6 +19,8 @@ namespace GirikGarg.LoggingUtility.Editor
         [SerializeField] private bool m_Error;
         [SerializeField] private bool m_Exception;
         [SerializeField] private bool m_Assert;
+        [SerializeField] private bool m_AllLogging;
+        [SerializeField] private bool m_GGLogEnabled;
 
         /// <summary>Creates a column for <paramref name="symbol"/> with every level unchecked.</summary>
         public GGLogStrippingColumn(string symbol)
@@ -36,6 +38,18 @@ namespace GirikGarg.LoggingUtility.Editor
             m_Exception = exception;
             m_Assert = assert;
         }
+
+        /// <summary>Creates a column for <paramref name="symbol"/> with the given levels and switches checked.</summary>
+        public GGLogStrippingColumn(string symbol, bool log, bool warning, bool error, bool exception, bool assert,
+            bool allLogging, bool ggLogEnabled) : this(symbol, log, warning, error, exception, assert)
+        {
+            m_AllLogging = allLogging;
+            m_GGLogEnabled = ggLogEnabled;
+        }
+
+        /// <summary>Returns a deep copy of this column.</summary>
+        public GGLogStrippingColumn Clone() =>
+            new GGLogStrippingColumn(m_Symbol, m_Log, m_Warning, m_Error, m_Exception, m_Assert, m_AllLogging, m_GGLogEnabled);
 
         /// <summary>The scripting define symbol. Unused for the built-in "Always" and "Development Build" columns.</summary>
         public string Symbol { get => m_Symbol ?? string.Empty; set => m_Symbol = value; }
@@ -65,6 +79,34 @@ namespace GirikGarg.LoggingUtility.Editor
                 default: m_Assert = isChecked; break;
             }
         }
+
+        /// <summary>Returns true if this column turns <paramref name="loggingSwitch"/> on by default.</summary>
+        public bool IsChecked(GGLogSwitch loggingSwitch) =>
+            loggingSwitch == GGLogSwitch.AllLogging ? m_AllLogging : m_GGLogEnabled;
+
+        /// <summary>Checks or unchecks <paramref name="loggingSwitch"/>.</summary>
+        public void SetChecked(GGLogSwitch loggingSwitch, bool isChecked)
+        {
+            if (loggingSwitch == GGLogSwitch.AllLogging) m_AllLogging = isChecked;
+            else m_GGLogEnabled = isChecked;
+        }
+
+        /// <summary>Returns true if this column checks <paramref name="row"/>.</summary>
+        public bool IsChecked(GGLogGridRow row) => row.IsSwitch ? IsChecked(row.Switch) : IsChecked(row.Level);
+
+        /// <summary>Checks or unchecks <paramref name="row"/>.</summary>
+        public void SetChecked(GGLogGridRow row, bool isChecked)
+        {
+            if (row.IsSwitch) SetChecked(row.Switch, isChecked);
+            else SetChecked(row.Level, isChecked);
+        }
+
+        /// <summary>Serialized field name of the flag for <paramref name="loggingSwitch"/>.</summary>
+        public static string GetSwitchField(GGLogSwitch loggingSwitch) =>
+            loggingSwitch == GGLogSwitch.AllLogging ? nameof(m_AllLogging) : nameof(m_GGLogEnabled);
+
+        /// <summary>Serialized field name of the flag for <paramref name="row"/>.</summary>
+        public static string GetRowField(GGLogGridRow row) => row.IsSwitch ? GetSwitchField(row.Switch) : GetLevelField(row.Level);
 
         /// <summary>Serialized field name of the flag for <paramref name="level"/>.</summary>
         public static string GetLevelField(GGLogLevel level)

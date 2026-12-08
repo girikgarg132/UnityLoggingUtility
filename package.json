@@ -1,7 +1,7 @@
 {
   "name": "com.girikgarg.loggingutility",
   "displayName": "Logging Utility",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "unity": "6000.0",
   "unityRelease": "0f1",
   "description": "Categorized, colored, strippable replacement for Debug.Log. Configure categories, colors, and per-level stripping by scripting define symbol in an editor window; GGLog and GGLogCategory are generated from a single version-controlled settings asset.",

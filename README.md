@@ -30,7 +30,7 @@ In the Editor Console this appears as **<span style="color:#00FFFF">[Audio]</spa
 - **Every `Debug` logging method**: `Log`, `LogFormat`, `LogWarning`, `LogWarningFormat`, `LogError`, `LogErrorFormat`, `LogException`, `Assert`, `AssertFormat`, `LogAssertion`, and `LogAssertionFormat`, each with and without a `context` object.
 - **Categories from the Editor**: add, rename, reorder, document, and color categories in a window. They become the `GGLogCategory` enum.
 - **Colors as inputs**: the tag color, a color per level, and an optional color per category.
-- **Stripping matrix**: rows are log levels. Columns are **Always**, **Development Build** (the Build Settings checkbox), and any scripting define symbols you add. Calls stripped by symbols are removed by the compiler together with their arguments.
+- **Stripping grid**: rows are the two runtime switches (**All Logging**, **GGLog Enabled**) and the log levels. Columns are **Always**, **Development Build** (the Build Settings checkbox), and any scripting define symbols you add. Calls stripped by symbols are removed by the compiler together with their arguments.
 - **Define symbol discovery**: **Get Project Define Symbols** lists the symbols from Player Settings (all build targets), Build Profiles, and `Assets/csc.rsp`, plus common Unity symbols such as `UNITY_EDITOR`.
 - **Runtime control**: a master switch for **all** Unity logging (`GGLog.AllLoggingEnabled`), a switch for `GGLog` calls (`GGLog.Enabled`), and per-category toggles (`GGLog.SetCategoryEnabled`).
 - **Clean call stacks**: generated methods use `[HideInCallstack]`, so double-clicking a log can open your code instead of `GGLog.cs`.
@@ -86,11 +86,9 @@ The status bar shows whether the generated code is **up to date**, **out of date
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| All Logging Enabled By Default | On | Initial value of `GGLog.AllLoggingEnabled`, the master switch of **every** Unity log (`Debug.unityLogger.logEnabled`). It covers your own `Debug.Log` calls and third-party code too, not only `GGLog`. |
-| GGLog Enabled By Default | On | Initial value of `GGLog.Enabled`, the switch of every `GGLog` call. |
 | Rich Text In Player Builds | Off | When off, players log plain `[Category] message`, which reads better in Logcat, Xcode, and log files. The Editor always uses rich text. |
 
-The generated code always lives in the `GirikGarg.LoggingUtility` namespace.
+The generated code always lives in the `GirikGarg.LoggingUtility` namespace. The defaults of `GGLog.AllLoggingEnabled` and `GGLog.Enabled` are rows of the [stripping grid](#stripping).
 
 ### Colors
 
@@ -101,7 +99,7 @@ The generated code always lives in the `GirikGarg.LoggingUtility` namespace.
 | Column | Notes |
 | --- | --- |
 | Enabled | Whether the category logs until it is disabled at runtime. |
-| Name | The enum member name. Must be a valid, unique C# identifier. |
+| Name | The enum member name. Must be a valid, unique C# identifier. A name that isn't (for example one with a space) is never saved: the field turns red, an error explains why and suggests a fix (`My Audio` → `MyAudio`), and the category keeps its last valid name until you fix or discard the edit. |
 | Custom Tag Color | Overrides the shared tag color for this category. |
 | Description | Optional. Becomes the XML documentation of the enum member. |
 
@@ -109,7 +107,15 @@ The order defines the enum values (`0, 1, 2, ...`). Don't store category values 
 
 ### Stripping
 
-Each row is a log level, and each column is a condition. A level logs when **any** checked condition is met:
+Each column is a condition. The first two rows are runtime switches, and the rest are log levels. A row is on when **any** checked condition is met:
+
+| Row | What "on" means |
+| --- | --- |
+| All Logging | Default of `GGLog.AllLoggingEnabled`, the master switch of **every** Unity log (`Debug.unityLogger.logEnabled`). It covers your own `Debug.Log` calls and third-party code too, not only `GGLog`. |
+| GGLog Enabled | Default of `GGLog.Enabled`, the switch of every `GGLog` call. |
+| Log ... Assert | The level is compiled in and logs. |
+
+The columns:
 
 | Column | Condition | How it works |
 | --- | --- | --- |
@@ -117,12 +123,14 @@ Each row is a log level, and each column is a condition. A level logs when **any
 | Development Build | The **Development Build** checkbox in Build Settings / Build Profiles | Checked at runtime with `Debug.isDebugBuild`, which is always true in the Editor. Calls stay compiled into release builds but return immediately. |
 | *Your symbols* | e.g. `UNITY_EDITOR`, `ENABLE_LOGS` | Added with **Get Project Define Symbols** or typed in manually. Remove one with **×**. Calls are stripped by the compiler with `[Conditional]`. |
 
-A level with nothing checked is always removed, and the window warns about it. The **Result** column shows the effective rule.
+A level with nothing checked is always removed, and the window warns about it. A switch with nothing checked starts off. The **Result** column shows the effective rule. Both switches can still be changed at runtime.
 
 Default rules:
 
-| Level | Always | Development Build |
+| Row | Always | Development Build |
 | --- | --- | --- |
+| All Logging | ✓ | |
+| GGLog Enabled | ✓ | |
 | Log | | ✓ |
 | Warning | | ✓ |
 | Error | ✓ | |
@@ -167,7 +175,7 @@ namespace GirikGarg.LoggingUtility
 
 The partial file must belong to the same assembly. Place it in `Assets/Plugins/LoggingUtility/Generated` or in a folder with an Assembly Definition Reference to `GirikGarg.LoggingUtility.Generated`. Generation only overwrites `GGLog.cs`, `GGLogCategory.cs`, and the assembly definition.
 
-`LogException` logs a categorized header (`[Category] ExceptionType: message`) followed by the exception with its full stack trace. `Assert` and `LogAssertion` log through `Debug.unityLogger` directly. Unity's own `Debug.Assert` is stripped outside `UNITY_ASSERTIONS`, while these follow the matrix.
+`LogException` logs a categorized header (`[Category] message`) followed by the exception with its full stack trace. `Assert` and `LogAssertion` log through `Debug.unityLogger` directly. Unity's own `Debug.Assert` is stripped outside `UNITY_ASSERTIONS`, while these follow the matrix.
 
 ## Version control
 
@@ -205,6 +213,10 @@ If the generated folder is missing (for example, deleted by hand), project code 
 - Rich text breaks if a message itself contains unbalanced `<color>` or `<b>` tags.
 - `AllLoggingEnabled` uses `Debug.unityLogger`, so it silences managed `Debug` logging only. Messages that Unity's native engine code writes directly to the player log are not affected.
 - Uninstalling the package leaves `Assets/Plugins/LoggingUtility` behind. Delete it manually if you no longer need the settings and generated code.
+
+## AI assistance
+
+This tool was designed and built by Girik Garg. An AI coding assistant (Claude, by Anthropic) was used to assist during development, for example with drafting code, tests, and documentation. Every design decision and change was directed, reviewed, and tested by the author, who maintains the package and is responsible for it.
 
 ## License
 

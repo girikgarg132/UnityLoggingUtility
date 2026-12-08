@@ -28,9 +28,40 @@ namespace GirikGarg.LoggingUtility.Editor
         {
             GGLogValidationResult result = new GGLogValidationResult();
             ValidateCategories(settings, result);
-            ValidateSymbols(settings, result);
-            ValidateLevels(settings, result);
+            ValidateSymbols(settings, string.Empty, result);
+            ValidateLevels(settings, string.Empty, result);
             return result;
+        }
+
+        /// <summary>
+        /// Returns why <paramref name="name"/> can't be the name of the category at <paramref name="index"/>, or null if
+        /// it can. Used by the editor before a typed name is stored, so invalid names never reach the settings asset.
+        /// </summary>
+        public static string GetCategoryNameError(GGLogSettings settings, int index, string name)
+        {
+            string trimmed = (name ?? string.Empty).Trim();
+            if (trimmed.Length == 0) return "A category needs a name.";
+
+            if (!GGLogCSharpSyntax.IsValidIdentifier(trimmed) || s_ReservedCategoryNames.Contains(trimmed))
+            {
+                string suggestion = GGLogCSharpSyntax.ToPascalIdentifier(trimmed);
+                string hint = suggestion != trimmed && GGLogCSharpSyntax.IsValidIdentifier(suggestion) &&
+                              !s_ReservedCategoryNames.Contains(suggestion)
+                    ? $" Try '{suggestion}'."
+                    : string.Empty;
+                return $"'{trimmed}' is not a valid C# identifier: use only letters, digits, and underscores, don't start " +
+                       $"with a digit, and don't use a C# keyword.{hint}";
+            }
+
+            for (int other = 0; other < settings.Categories.Count; other++)
+            {
+                if (other != index && settings.Categories[other]?.Name.Trim() == trimmed)
+                {
+                    return $"A category named '{trimmed}' already exists.";
+                }
+            }
+
+            return null;
         }
 
         private static void ValidateCategories(GGLogSettings settings, GGLogValidationResult result)
@@ -61,30 +92,30 @@ namespace GirikGarg.LoggingUtility.Editor
             }
         }
 
-        private static void ValidateSymbols(GGLogSettings settings, GGLogValidationResult result)
+        private static void ValidateSymbols(IGGLogGrid grid, string scope, GGLogValidationResult result)
         {
             HashSet<string> symbols = new HashSet<string>();
-            foreach (GGLogStrippingColumn column in settings.SymbolColumns)
+            foreach (GGLogStrippingColumn column in grid.SymbolColumns)
             {
                 string symbol = column?.Symbol.Trim() ?? string.Empty;
                 if (!GGLogCSharpSyntax.IsValidDefineSymbol(symbol))
                 {
-                    result.Errors.Add($"'{symbol}' is not a valid scripting define symbol.");
+                    result.Errors.Add($"{scope}'{symbol}' is not a valid scripting define symbol.");
                 }
                 else if (!symbols.Add(symbol))
                 {
-                    result.Errors.Add($"Define symbol '{symbol}' has more than one column.");
+                    result.Errors.Add($"{scope}Define symbol '{symbol}' has more than one column.");
                 }
             }
         }
 
-        private static void ValidateLevels(GGLogSettings settings, GGLogValidationResult result)
+        private static void ValidateLevels(IGGLogGrid grid, string scope, GGLogValidationResult result)
         {
             foreach (GGLogLevel level in GGLogLevels.All)
             {
-                if (settings.IsAlwaysStripped(level))
+                if (grid.IsNever(new GGLogGridRow(level)))
                 {
-                    result.Warnings.Add($"{level} calls are stripped everywhere, including the Editor ({GGLogLevels.GetMethodSummary(level)}).");
+                    result.Warnings.Add($"{scope}{level} calls are stripped everywhere, including the Editor ({GGLogLevels.GetMethodSummary(level)}).");
                 }
             }
         }

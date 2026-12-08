@@ -13,7 +13,7 @@ namespace GirikGarg.LoggingUtility.Editor
         public const string GeneratorName = "Logging Utility";
 
         /// <summary>Tool version written into the <c>GeneratedCode</c> attribute.</summary>
-        public const string GeneratorVersion = "1.0.0";
+        public const string GeneratorVersion = "1.1.0";
 
         /// <summary>Namespace of the generated code.</summary>
         public const string GeneratedNamespace = "GirikGarg.LoggingUtility";
@@ -123,23 +123,9 @@ namespace GirikGarg.LoggingUtility.Editor
         public static string ToHex(Color color) =>
             HexPrefix + (color.a >= OpaqueAlpha ? ColorUtility.ToHtmlStringRGB(color) : ColorUtility.ToHtmlStringRGBA(color));
 
-        /// <summary>Human-readable description of when <paramref name="level"/> is compiled in.</summary>
-        public static string DescribeInclusion(GGLogSettings settings, GGLogLevel level)
-        {
-            if (settings.IsAlwaysIncluded(level)) return "Always compiled in.";
-
-            List<string> symbols = settings.GetIncludingSymbols(level);
-            string symbolList = string.Join(" or ", symbols);
-            if (settings.IsIncludedInDevelopmentBuilds(level))
-            {
-                return symbols.Count == 0
-                    ? "Logs in the Editor and Development Builds."
-                    : $"Logs in the Editor, Development Builds, or when {symbolList} is defined.";
-            }
-
-            if (symbols.Count == 0) return "Always removed by the compiler.";
-            return $"Compiled in only when {symbolList} is defined.";
-        }
+        /// <summary>Human-readable description of when <paramref name="level"/> is compiled in (global grid).</summary>
+        public static string DescribeInclusion(GGLogSettings settings, GGLogLevel level) =>
+            settings.Describe(new GGLogGridRow(level));
 
         private static void WriteHeader(GGLogCodeWriter writer, string settingsPath)
         {
@@ -207,8 +193,8 @@ namespace GirikGarg.LoggingUtility.Editor
                 members.Add(categoryType + "." + name);
             }
 
-            writer.Line($"private const bool AllLoggingEnabledByDefault = {(settings.AllLoggingEnabledByDefault ? "true" : "false")};");
-            writer.Line($"private const bool EnabledByDefault = {(settings.EnabledByDefault ? "true" : "false")};");
+            WriteSwitchDefault(writer, settings, GGLogSwitch.AllLogging, "AllLoggingEnabledByDefault");
+            WriteSwitchDefault(writer, settings, GGLogSwitch.GGLogEnabled, "EnabledByDefault");
             writer.Line($"private static readonly string[] s_CategoryNames = {{ {string.Join(", ", names)} }};");
             writer.Line($"private static readonly string[] s_CategoryColors = {{ {string.Join(", ", colors)} }};");
             writer.Line($"private static readonly bool[] s_CategoryEnabledByDefault = {{ {string.Join(", ", enabled)} }};");
@@ -216,6 +202,31 @@ namespace GirikGarg.LoggingUtility.Editor
             writer.Line("private static readonly bool[] s_CategoryEnabled = (bool[])s_CategoryEnabledByDefault.Clone();");
             writer.Line("private static bool s_Enabled = EnabledByDefault;");
             writer.Blank();
+        }
+
+        // A switch is on by default when any checked condition of its row is met, like a log level.
+        private static void WriteSwitchDefault(GGLogCodeWriter writer, IGGLogGrid grid, GGLogSwitch loggingSwitch, string name)
+        {
+            GGLogGridRow row = new GGLogGridRow(loggingSwitch);
+            if (grid.IsAlways(row))
+            {
+                writer.Line($"private const bool {name} = true;");
+                return;
+            }
+
+            List<string> symbols = grid.GetSymbols(row);
+            if (symbols.Count > 0)
+            {
+                writer.Line($"#if {string.Join(" || ", symbols)}");
+                writer.Line($"private const bool {name} = true;");
+                writer.Line("#else");
+            }
+
+            writer.Line(grid.IsInDevelopmentBuilds(row)
+                ? $"private static bool {name} => {DevelopmentBuildCheck};"
+                : $"private const bool {name} = false;");
+
+            if (symbols.Count > 0) writer.Line("#endif");
         }
 
         private static void WriteStateApi(GGLogCodeWriter writer, string categoryType)
@@ -350,7 +361,7 @@ namespace GirikGarg.LoggingUtility.Editor
             string category = categoryType + " category";
             string[] body =
             {
-                $"string header = exception == null ? {GGLogCSharpSyntax.StringLiteral(NullExceptionText)} : exception.GetType().Name + \": \" + exception.Message;",
+                $"string header = exception == null ? {GGLogCSharpSyntax.StringLiteral(NullExceptionText)} : exception.Message;",
                 $"{DebugType}.LogError(Format(category, Colors.Exception, header), context);",
                 $"if (exception != null) {DebugType}.LogException(exception, context);"
             };
@@ -449,11 +460,12 @@ namespace GirikGarg.LoggingUtility.Editor
 
         // Compile-time stripping via [Conditional]. Not used when the level follows the Development Build checkbox,
         // because that checkbox is a runtime fact of the build (Debug.isDebugBuild), not a define symbol.
-        private static void WriteConditionalAttributes(GGLogCodeWriter writer, GGLogSettings settings, GGLogLevel level)
+        private static void WriteConditionalAttributes(GGLogCodeWriter writer, IGGLogGrid grid, GGLogLevel level)
         {
-            if (settings.IsAlwaysIncluded(level) || settings.IsIncludedInDevelopmentBuilds(level)) return;
+            GGLogGridRow row = new GGLogGridRow(level);
+            if (grid.IsAlways(row) || grid.IsInDevelopmentBuilds(row)) return;
 
-            List<string> symbols = settings.GetIncludingSymbols(level);
+            List<string> symbols = grid.GetSymbols(row);
             if (symbols.Count == 0) symbols.Add(NeverDefinedSymbol);
             foreach (string symbol in symbols)
             {
@@ -463,11 +475,12 @@ namespace GirikGarg.LoggingUtility.Editor
 
         // Development Build levels return early outside the Editor and development players. Checked symbols, if any,
         // bypass that check when they are defined.
-        private static void WriteDevelopmentBuildGuard(GGLogCodeWriter writer, GGLogSettings settings, GGLogLevel level)
+        private static void WriteDevelopmentBuildGuard(GGLogCodeWriter writer, IGGLogGrid grid, GGLogLevel level)
         {
-            if (!settings.IsIncludedInDevelopmentBuilds(level)) return;
+            GGLogGridRow row = new GGLogGridRow(level);
+            if (!grid.IsInDevelopmentBuilds(row)) return;
 
-            List<string> symbols = settings.GetIncludingSymbols(level);
+            List<string> symbols = grid.GetSymbols(row);
             if (symbols.Count > 0) writer.Line($"#if !({string.Join(" || ", symbols)})");
             writer.Line($"if (!{DevelopmentBuildCheck}) return;");
             if (symbols.Count > 0) writer.Line("#endif");

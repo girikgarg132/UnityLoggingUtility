@@ -87,12 +87,43 @@ namespace GirikGarg.LoggingUtility.Editor.Tests
         [Test]
         public void AllLoggingSwitch_DrivesUnityLogger()
         {
-            m_Settings.AllLoggingEnabledByDefault = false;
+            m_Settings.AlwaysColumn.SetChecked(GGLogSwitch.AllLogging, false);
             string code = GGLogCodeGenerator.GenerateLogClass(m_Settings, SettingsPath);
 
             StringAssert.Contains("private const bool AllLoggingEnabledByDefault = false;", code);
             StringAssert.Contains("global::UnityEngine.Debug.unityLogger.logEnabled = value;", code);
             StringAssert.Contains("AllLoggingEnabled = AllLoggingEnabledByDefault;", code);
+        }
+
+        [Test]
+        public void SwitchRow_FollowsDevelopmentBuildAndSymbols()
+        {
+            m_Settings.AlwaysColumn.SetChecked(GGLogSwitch.GGLogEnabled, false);
+            m_Settings.DevelopmentBuildColumn.SetChecked(GGLogSwitch.GGLogEnabled, true);
+            GGLogStrippingColumn column = new GGLogStrippingColumn(CustomSymbol);
+            column.SetChecked(GGLogSwitch.GGLogEnabled, true);
+            m_Settings.SymbolColumns.Add(column);
+
+            string code = GGLogCodeGenerator.GenerateLogClass(m_Settings, SettingsPath);
+
+            StringAssert.Contains($"#if {CustomSymbol}\nprivate const bool EnabledByDefault = true;\n#else", code.Replace("        private", "private"));
+            StringAssert.Contains("private static bool EnabledByDefault => global::UnityEngine.Debug.isDebugBuild;", code);
+        }
+
+        [TestCase("Has Space", "HasSpace")]
+        [TestCase("my audio", "MyAudio")]
+        public void CategoryNameError_SuggestsAnIdentifier(string name, string suggestion)
+        {
+            string error = GGLogValidator.GetCategoryNameError(m_Settings, 1, name);
+            Assert.That(error, Is.Not.Null);
+            StringAssert.Contains(suggestion, error);
+        }
+
+        [Test]
+        public void CategoryNameError_AcceptsValidUniqueNames()
+        {
+            Assert.That(GGLogValidator.GetCategoryNameError(m_Settings, 1, "Audio"), Is.Null);
+            Assert.That(GGLogValidator.GetCategoryNameError(m_Settings, 1, GGLogSettings.DefaultCategoryName), Is.Not.Null);
         }
 
         [Test]

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -8,16 +9,12 @@ namespace GirikGarg.LoggingUtility.Editor
     /// The asset is created automatically (see <see cref="GGLogSettingsLocator"/>); there is intentionally no Create menu.
     /// </summary>
     [ExcludeFromPreset]
-    public sealed class GGLogSettings : ScriptableObject
+    public sealed class GGLogSettings : ScriptableObject, IGGLogGrid, ISerializationCallbackReceiver
     {
         /// <summary>Category created for new settings, so the generated enum is never empty.</summary>
         public const string DefaultCategoryName = "General";
 
-        /// <summary>Serialized field name of <see cref="AllLoggingEnabledByDefault"/>, for <c>SerializedProperty</c> access.</summary>
-        public const string AllLoggingEnabledByDefaultField = nameof(m_AllLoggingEnabledByDefault);
-        /// <summary>Serialized field name of <see cref="EnabledByDefault"/>.</summary>
-        public const string EnabledByDefaultField = nameof(m_EnabledByDefault);
-        /// <summary>Serialized field name of <see cref="RichTextInPlayer"/>.</summary>
+        /// <summary>Serialized field name of <see cref="RichTextInPlayer"/>, for <c>SerializedProperty</c> access.</summary>
         public const string RichTextInPlayerField = nameof(m_RichTextInPlayer);
         /// <summary>Serialized field name of <see cref="TagColor"/>.</summary>
         public const string TagColorField = nameof(m_TagColor);
@@ -30,6 +27,9 @@ namespace GirikGarg.LoggingUtility.Editor
         /// <summary>Serialized field name of <see cref="SymbolColumns"/>.</summary>
         public const string SymbolColumnsField = nameof(m_SymbolColumns);
 
+        // Version 1.0.0 stored the two switches as booleans. They now live in the grid; -1 means "already migrated".
+        private const int MigratedLegacySwitch = -1;
+
         private static readonly Color s_DefaultTagColor = new Color(0f, 1f, 1f, 1f);          // #00FFFF
         private static readonly Color s_DefaultLogColor = new Color(0.596f, 0.984f, 0.596f, 1f); // #98FB98
         private static readonly Color s_DefaultWarningColor = new Color(1f, 0.647f, 0f, 1f);    // #FFA500
@@ -37,8 +37,8 @@ namespace GirikGarg.LoggingUtility.Editor
         private static readonly Color s_DefaultExceptionColor = new Color(1f, 0.251f, 0.251f, 1f);
         private static readonly Color s_DefaultAssertColor = new Color(1f, 0.412f, 0.706f, 1f); // #FF69B4
 
-        [SerializeField] private bool m_AllLoggingEnabledByDefault = true;
-        [SerializeField] private bool m_EnabledByDefault = true;
+        [SerializeField, HideInInspector] private int m_AllLoggingEnabledByDefault = MigratedLegacySwitch;
+        [SerializeField, HideInInspector] private int m_EnabledByDefault = MigratedLegacySwitch;
         [SerializeField] private bool m_RichTextInPlayer;
 
         [SerializeField] private Color m_TagColor = s_DefaultTagColor;
@@ -54,19 +54,29 @@ namespace GirikGarg.LoggingUtility.Editor
         };
 
         [SerializeField] private GGLogStrippingColumn m_AlwaysColumn =
-            new GGLogStrippingColumn(string.Empty, false, false, true, true, false);
+            new GGLogStrippingColumn(string.Empty, false, false, true, true, false, true, true);
         [SerializeField] private GGLogStrippingColumn m_DevelopmentBuildColumn =
-            new GGLogStrippingColumn(string.Empty, true, true, true, true, true);
+            new GGLogStrippingColumn(string.Empty, true, true, true, true, true, false, false);
         [SerializeField] private List<GGLogStrippingColumn> m_SymbolColumns = new List<GGLogStrippingColumn>();
 
         /// <summary>
-        /// Initial value of <c>GGLog.AllLoggingEnabled</c>, the master switch of every Unity log
-        /// (<c>Debug.unityLogger.logEnabled</c>), not only the ones written through <c>GGLog</c>.
+        /// The <b>Always</b> cell of the <see cref="GGLogSwitch.AllLogging"/> row: the default of
+        /// <c>GGLog.AllLoggingEnabled</c> in every build.
         /// </summary>
-        public bool AllLoggingEnabledByDefault { get => m_AllLoggingEnabledByDefault; set => m_AllLoggingEnabledByDefault = value; }
+        [Obsolete("The switch is now a row of the stripping grid. Use AlwaysColumn.SetChecked(GGLogSwitch.AllLogging, value).")]
+        public bool AllLoggingEnabledByDefault
+        {
+            get => AlwaysColumn.IsChecked(GGLogSwitch.AllLogging);
+            set => AlwaysColumn.SetChecked(GGLogSwitch.AllLogging, value);
+        }
 
-        /// <summary>Initial value of <c>GGLog.Enabled</c>, the switch of every <c>GGLog</c> call.</summary>
-        public bool EnabledByDefault { get => m_EnabledByDefault; set => m_EnabledByDefault = value; }
+        /// <summary>The <b>Always</b> cell of the <see cref="GGLogSwitch.GGLogEnabled"/> row.</summary>
+        [Obsolete("The switch is now a row of the stripping grid. Use AlwaysColumn.SetChecked(GGLogSwitch.GGLogEnabled, value).")]
+        public bool EnabledByDefault
+        {
+            get => AlwaysColumn.IsChecked(GGLogSwitch.GGLogEnabled);
+            set => AlwaysColumn.SetChecked(GGLogSwitch.GGLogEnabled, value);
+        }
 
         /// <summary>Whether player builds also log rich text. When false, players log plain <c>[Category] message</c>.</summary>
         public bool RichTextInPlayer { get => m_RichTextInPlayer; set => m_RichTextInPlayer = value; }
@@ -129,47 +139,39 @@ namespace GirikGarg.LoggingUtility.Editor
             }
         }
 
-        /// <summary>Returns true if <paramref name="level"/> is never stripped.</summary>
-        public bool IsAlwaysIncluded(GGLogLevel level) => AlwaysColumn.IsChecked(level);
+        /// <summary>Returns true if <paramref name="level"/> is never stripped by the global grid.</summary>
+        public bool IsAlwaysIncluded(GGLogLevel level) => this.IsAlways(new GGLogGridRow(level));
 
-        /// <summary>
-        /// Returns true if <paramref name="level"/> logs in development builds and the Editor. False when the level is
-        /// always included (<see cref="IsAlwaysIncluded"/>).
-        /// </summary>
-        public bool IsIncludedInDevelopmentBuilds(GGLogLevel level) =>
-            !IsAlwaysIncluded(level) && DevelopmentBuildColumn.IsChecked(level);
+        /// <summary>Returns true if <paramref name="level"/> logs in development builds and the Editor (global grid).</summary>
+        public bool IsIncludedInDevelopmentBuilds(GGLogLevel level) => this.IsInDevelopmentBuilds(new GGLogGridRow(level));
 
-        /// <summary>
-        /// Symbols whose definition keeps <paramref name="level"/>, in column order. Empty when the level is always
-        /// included (<see cref="IsAlwaysIncluded"/>) or has no checked symbol.
-        /// </summary>
-        public List<string> GetIncludingSymbols(GGLogLevel level)
+        /// <summary>Symbols whose definition keeps <paramref name="level"/> in the global grid, in column order.</summary>
+        public List<string> GetIncludingSymbols(GGLogLevel level) => this.GetSymbols(new GGLogGridRow(level));
+
+        /// <summary>Returns true if nothing is checked for <paramref name="level"/> in the global grid.</summary>
+        public bool IsAlwaysStripped(GGLogLevel level) => this.IsNever(new GGLogGridRow(level));
+
+        /// <summary>Returns true if the global grid has a column for <paramref name="symbol"/>.</summary>
+        public bool HasSymbolColumn(string symbol) => GGLogGrid.HasSymbolColumn(this, symbol);
+
+        void ISerializationCallbackReceiver.OnBeforeSerialize()
         {
-            List<string> symbols = new List<string>();
-            if (IsAlwaysIncluded(level)) return symbols;
-
-            foreach (GGLogStrippingColumn column in SymbolColumns)
-            {
-                string symbol = column.Symbol.Trim();
-                if (column.IsChecked(level) && symbol.Length > 0 && !symbols.Contains(symbol)) symbols.Add(symbol);
-            }
-
-            return symbols;
         }
 
-        /// <summary>Returns true if nothing is checked for <paramref name="level"/>, so its calls are always removed.</summary>
-        public bool IsAlwaysStripped(GGLogLevel level) =>
-            !IsAlwaysIncluded(level) && !IsIncludedInDevelopmentBuilds(level) && GetIncludingSymbols(level).Count == 0;
-
-        /// <summary>Returns true if a column for <paramref name="symbol"/> exists.</summary>
-        public bool HasSymbolColumn(string symbol)
+        // Moves the 1.0.0 "By Default" booleans into the Always column. Plain field access only: no Unity API here.
+        void ISerializationCallbackReceiver.OnAfterDeserialize()
         {
-            foreach (GGLogStrippingColumn column in SymbolColumns)
+            if (m_AllLoggingEnabledByDefault != MigratedLegacySwitch)
             {
-                if (column.Symbol.Trim() == symbol) return true;
+                AlwaysColumn.SetChecked(GGLogSwitch.AllLogging, m_AllLoggingEnabledByDefault != 0);
+                m_AllLoggingEnabledByDefault = MigratedLegacySwitch;
             }
 
-            return false;
+            if (m_EnabledByDefault != MigratedLegacySwitch)
+            {
+                AlwaysColumn.SetChecked(GGLogSwitch.GGLogEnabled, m_EnabledByDefault != 0);
+                m_EnabledByDefault = MigratedLegacySwitch;
+            }
         }
     }
 }

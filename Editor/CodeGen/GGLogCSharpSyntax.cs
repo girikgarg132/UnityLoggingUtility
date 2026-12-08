@@ -65,6 +65,31 @@ namespace GirikGarg.LoggingUtility.Editor
             return builder.ToString();
         }
 
+        /// <summary>
+        /// Turns text such as <c>"my audio"</c> into a PascalCase identifier candidate (<c>"MyAudio"</c>): separators are
+        /// removed and the letter after each one is capitalized.
+        /// </summary>
+        public static string ToPascalIdentifier(string value)
+        {
+            StringBuilder builder = new StringBuilder();
+            bool capitalizeNext = true;
+            foreach (char character in value ?? string.Empty)
+            {
+                if (!(char.IsLetterOrDigit(character) || character == Underscore))
+                {
+                    capitalizeNext = true;
+                    continue;
+                }
+
+                builder.Append(capitalizeNext ? char.ToUpperInvariant(character) : character);
+                capitalizeNext = false;
+            }
+
+            if (builder.Length > 0 && char.IsDigit(builder[0])) builder.Insert(0, Underscore);
+            if (IsKeyword(builder.ToString())) builder.Insert(0, Underscore);
+            return builder.ToString();
+        }
+
         private static bool IsIdentifierShape(string value)
         {
             if (string.IsNullOrEmpty(value)) return false;

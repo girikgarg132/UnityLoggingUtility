@@ -32,19 +32,19 @@ namespace GirikGarg.LoggingUtility.Editor
         private const string NewCategoryBaseName = "NewCategory";
         private const string SampleMessage = "Sample message";
         private const string FoldoutKeyPrefix = "GirikGarg.LoggingUtility.Foldout.";
+        private const string StrippingTitle = "Stripping";
         private const string ErrorIconName = "console.erroricon.sml";
         private const string WarningIconName = "console.warnicon.sml";
         private const string InfoIconName = "console.infoicon.sml";
         private const string CheckIconName = "TestPassed";
+        private const float DiscardButtonWidth = 170f;
+        private const float InvalidOutlineWidth = 1f;
 
         private static readonly Color s_PreviewBackground = new Color(0.16f, 0.16f, 0.16f, 1f);
         private static readonly Color s_MatrixHeaderBackground = new Color(0f, 0f, 0f, 0.12f);
+        private static readonly Color s_MatrixSeparator = new Color(0f, 0f, 0f, 0.25f);
+        private static readonly Color s_InvalidOutline = new Color(1f, 0.25f, 0.25f, 1f);
 
-        private static readonly GUIContent s_AllLoggingEnabledLabel = new GUIContent("All Logging Enabled By Default",
-            "Initial value of GGLog.AllLoggingEnabled (Debug.unityLogger.logEnabled). When off, every Unity log is disabled, " +
-            "not only GGLog calls. It can be changed at runtime, and Edit Mode always re-enables it.");
-        private static readonly GUIContent s_EnabledByDefaultLabel = new GUIContent("GGLog Enabled By Default",
-            "Initial value of GGLog.Enabled, the switch of every GGLog call. It can be changed at runtime.");
         private static readonly GUIContent s_RichTextLabel = new GUIContent("Rich Text In Player Builds",
             "When off, player builds log plain '[Category] message' text, which reads better in Logcat, Xcode, and log files.");
         private static readonly GUIContent s_TagColorLabel = new GUIContent("Category Tag",
@@ -66,6 +66,8 @@ namespace GirikGarg.LoggingUtility.Editor
         private readonly ReorderableList m_CategoryList;
         private readonly Action m_Repaint;
 
+        private readonly Dictionary<int, string> m_PendingCategoryNames = new Dictionary<int, string>();
+
         private string m_NewSymbol = string.Empty;
         private GGLogValidationResult m_Validation;
         private bool m_IsUpToDate;
@@ -82,6 +84,7 @@ namespace GirikGarg.LoggingUtility.Editor
             m_CategoryList = CreateCategoryList();
             RefreshStatus();
         }
+
 
         /// <summary>The edited settings asset.</summary>
         public GGLogSettings Settings => m_Settings;
@@ -158,10 +161,15 @@ namespace GirikGarg.LoggingUtility.Editor
             EndSection(expanded);
 
             expanded = BeginSection("Categories", true);
-            if (expanded) m_CategoryList.DoLayoutList();
+            if (expanded)
+            {
+                m_CategoryList.DoLayoutList();
+                DrawPendingCategoryNameErrors();
+            }
+
             EndSection(expanded);
 
-            expanded = BeginSection("Stripping", true);
+            expanded = BeginSection(StrippingTitle, true);
             if (expanded) DrawStripping();
             EndSection(expanded);
 
@@ -221,8 +229,6 @@ namespace GirikGarg.LoggingUtility.Editor
             float previousLabelWidth = EditorGUIUtility.labelWidth;
             EditorGUIUtility.labelWidth = Mathf.Max(previousLabelWidth, GeneralLabelWidth);
 
-            EditorGUILayout.PropertyField(m_SerializedObject.FindProperty(GGLogSettings.AllLoggingEnabledByDefaultField), s_AllLoggingEnabledLabel);
-            EditorGUILayout.PropertyField(m_SerializedObject.FindProperty(GGLogSettings.EnabledByDefaultField), s_EnabledByDefaultLabel);
             EditorGUILayout.PropertyField(m_SerializedObject.FindProperty(GGLogSettings.RichTextInPlayerField), s_RichTextLabel);
             EditorGUILayout.LabelField("Generated Code", GGLogGeneratedCode.RootPath, EditorStyles.miniLabel);
 
@@ -250,6 +256,12 @@ namespace GirikGarg.LoggingUtility.Editor
             list.drawHeaderCallback = rect =>
                 EditorGUI.LabelField(rect, "Enabled · Name · Custom Tag Color   (order defines the enum values)");
             list.onCanRemoveCallback = reorderable => reorderable.count > 1;
+            list.onReorderCallback = reorderable => m_PendingCategoryNames.Clear();
+            list.onRemoveCallback = reorderable =>
+            {
+                m_PendingCategoryNames.Clear();
+                ReorderableList.defaultBehaviours.DoRemoveButton(reorderable);
+            };
             list.onAddCallback = AddCategory;
             list.drawElementCallback = (rect, index, isActive, isFocused) =>
             {
@@ -272,7 +284,7 @@ namespace GirikGarg.LoggingUtility.Editor
 
                 enabled.boolValue = EditorGUI.Toggle(enabledRect,
                     new GUIContent(string.Empty, "Enabled by default. Change at runtime with GGLog.SetCategoryEnabled."), enabled.boolValue);
-                EditorGUI.PropertyField(nameRect, name, GUIContent.none);
+                DrawCategoryNameField(nameRect, index, name);
                 useColor.boolValue = EditorGUI.Toggle(useColorRect,
                     new GUIContent(string.Empty, "Use a custom tag color for this category."), useColor.boolValue);
                 using (new EditorGUI.DisabledScope(!useColor.boolValue))
@@ -293,6 +305,70 @@ namespace GirikGarg.LoggingUtility.Editor
                 EditorGUI.indentLevel = previousIndent;
             };
             return list;
+        }
+
+        // The typed text is stored only when it is a valid, unique C# identifier. Anything else stays in the field as a
+        // pending edit with an error, so an invalid name never reaches the settings asset or the generated enum.
+        private void DrawCategoryNameField(Rect rect, int index, SerializedProperty name)
+        {
+            bool hasPending = m_PendingCategoryNames.TryGetValue(index, out string pending);
+            string shown = hasPending ? pending : name.stringValue;
+
+            EditorGUI.BeginChangeCheck();
+            string typed = EditorGUI.TextField(rect, shown);
+            if (EditorGUI.EndChangeCheck())
+            {
+                string error = GGLogValidator.GetCategoryNameError(m_Settings, index, typed);
+                if (error == null)
+                {
+                    name.stringValue = typed.Trim();
+                    m_PendingCategoryNames.Remove(index);
+                }
+                else
+                {
+                    m_PendingCategoryNames[index] = typed;
+                }
+
+                RefreshStatus();
+            }
+
+            if (m_PendingCategoryNames.ContainsKey(index) && Event.current.type == EventType.Repaint)
+            {
+                DrawOutline(rect, s_InvalidOutline);
+            }
+        }
+
+        private void DrawPendingCategoryNameErrors()
+        {
+            if (m_PendingCategoryNames.Count == 0) return;
+
+            foreach (KeyValuePair<int, string> pending in m_PendingCategoryNames)
+            {
+                string error = GGLogValidator.GetCategoryNameError(m_Settings, pending.Key, pending.Value);
+                if (error == null) continue;
+
+                string saved = pending.Key < m_Settings.Categories.Count ? m_Settings.Categories[pending.Key].Name : string.Empty;
+                EditorGUILayout.HelpBox($"Not saved: {error} The category keeps its name '{saved}' until the new name is valid.",
+                    MessageType.Error);
+            }
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button("Discard Invalid Names", GUILayout.Width(DiscardButtonWidth)))
+                {
+                    m_PendingCategoryNames.Clear();
+                    GUI.FocusControl(null);
+                }
+            }
+        }
+
+        private static void DrawOutline(Rect rect, Color color)
+        {
+            EditorGUI.DrawRect(new Rect(rect.x, rect.y, rect.width, InvalidOutlineWidth), color);
+            EditorGUI.DrawRect(new Rect(rect.x, rect.yMax - InvalidOutlineWidth, rect.width, InvalidOutlineWidth), color);
+            EditorGUI.DrawRect(new Rect(rect.x, rect.y, InvalidOutlineWidth, rect.height), color);
+            EditorGUI.DrawRect(new Rect(rect.xMax - InvalidOutlineWidth, rect.y, InvalidOutlineWidth, rect.height), color);
         }
 
         private void AddCategory(ReorderableList list)
@@ -323,9 +399,10 @@ namespace GirikGarg.LoggingUtility.Editor
         private void DrawStripping()
         {
             EditorGUILayout.HelpBox(
-                "A level logs when ANY checked condition is met. 'Always' keeps the calls in every build. " +
+                "A row is on when ANY checked condition is met. 'Always' keeps it in every build. " +
                 "'Development Build' follows the Build Settings checkbox and is always on in the Editor. " +
-                "Symbol columns strip calls (and their arguments) at compile time. A level with nothing checked is always removed.",
+                "Symbol columns strip calls (and their arguments) at compile time. A level with nothing checked is always removed; " +
+                "a switch with nothing checked starts off.",
                 MessageType.None);
 
             DrawSymbolToolbar();
@@ -409,21 +486,19 @@ namespace GirikGarg.LoggingUtility.Editor
 
         private void AddSymbolColumn(string symbol)
         {
-            if (m_Settings.HasSymbolColumn(symbol)) return;
-
             SerializedProperty columns = m_SerializedObject.FindProperty(GGLogSettings.SymbolColumnsField);
             for (int index = 0; index < columns.arraySize; index++)
             {
-                if (columns.GetArrayElementAtIndex(index).FindPropertyRelative(GGLogStrippingColumn.SymbolField).stringValue == symbol) return;
+                if (columns.GetArrayElementAtIndex(index).FindPropertyRelative(GGLogStrippingColumn.SymbolField).stringValue.Trim() == symbol) return;
             }
 
             int newIndex = columns.arraySize;
             columns.InsertArrayElementAtIndex(newIndex);
             SerializedProperty column = columns.GetArrayElementAtIndex(newIndex);
             column.FindPropertyRelative(GGLogStrippingColumn.SymbolField).stringValue = symbol;
-            foreach (GGLogLevel level in GGLogLevels.All)
+            foreach (GGLogGridRow row in GGLogGridRow.All)
             {
-                column.FindPropertyRelative(GGLogStrippingColumn.GetLevelField(level)).boolValue = false;
+                column.FindPropertyRelative(GGLogStrippingColumn.GetRowField(row)).boolValue = false;
             }
         }
 
@@ -457,15 +532,16 @@ namespace GirikGarg.LoggingUtility.Editor
             GUILayout.Label(s_ResultHeader, m_MatrixHeaderStyle, GUILayout.Width(ResultColumnWidth));
             EditorGUILayout.EndHorizontal();
 
-            foreach (GGLogLevel level in GGLogLevels.All)
+            foreach (GGLogGridRow row in GGLogGridRow.All)
             {
-                string field = GGLogStrippingColumn.GetLevelField(level);
+                string field = GGLogStrippingColumn.GetRowField(row);
                 SerializedProperty alwaysFlag = always.FindPropertyRelative(field);
+
+                if (!row.IsSwitch && row.Level == GGLogLevels.All[0]) DrawMatrixSeparator();
 
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    GUILayout.Label(new GUIContent(level.ToString(), GGLogLevels.GetMethodSummary(level)), EditorStyles.boldLabel,
-                        GUILayout.Width(LevelColumnWidth));
+                    GUILayout.Label(new GUIContent(row.DisplayName, row.Tooltip), EditorStyles.boldLabel, GUILayout.Width(LevelColumnWidth));
                     DrawMatrixToggle(alwaysFlag);
                     using (new EditorGUI.DisabledScope(alwaysFlag.boolValue))
                     {
@@ -476,14 +552,19 @@ namespace GirikGarg.LoggingUtility.Editor
                         }
                     }
 
-                    GUILayout.Label(GGLogCodeGenerator.DescribeInclusion(m_Settings, level), EditorStyles.miniLabel,
-                        GUILayout.Width(ResultColumnWidth));
+                    GUILayout.Label(m_Settings.Describe(row), EditorStyles.miniLabel, GUILayout.Width(ResultColumnWidth));
                 }
             }
 
             EditorGUI.indentLevel = previousIndent;
 
             if (removeIndex >= 0) symbolColumns.DeleteArrayElementAtIndex(removeIndex);
+        }
+
+        private static void DrawMatrixSeparator()
+        {
+            Rect rect = GUILayoutUtility.GetRect(0f, 1f, GUILayout.ExpandWidth(true));
+            if (Event.current.type == EventType.Repaint) EditorGUI.DrawRect(rect, s_MatrixSeparator);
         }
 
         private static void DrawMatrixToggle(SerializedProperty flag)

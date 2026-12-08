@@ -19,6 +19,15 @@ namespace GirikGarg.LoggingUtility.Editor
         private static readonly string[] s_DefinePrefixes = { "-define:", "/define:", "-d:", "/d:" };
         private static readonly char[] s_SymbolSeparators = { ';', ',', ' ' };
 
+        // Explicit list instead of enumerating BuildTargetGroup, so no reflection is needed to skip obsolete values.
+        private static readonly NamedBuildTarget[] s_NamedBuildTargets =
+        {
+            NamedBuildTarget.Standalone, NamedBuildTarget.Server, NamedBuildTarget.iOS, NamedBuildTarget.Android,
+            NamedBuildTarget.WebGL, NamedBuildTarget.WindowsStoreApps, NamedBuildTarget.PS4, NamedBuildTarget.PS5,
+            NamedBuildTarget.XboxOne, NamedBuildTarget.tvOS, NamedBuildTarget.VisionOS, NamedBuildTarget.NintendoSwitch,
+            NamedBuildTarget.LinuxHeadlessSimulation, NamedBuildTarget.EmbeddedLinux, NamedBuildTarget.QNX
+        };
+
         /// <summary>Returns every symbol configured in the project, sorted.</summary>
         public static List<string> Collect()
         {
@@ -31,21 +40,17 @@ namespace GirikGarg.LoggingUtility.Editor
 
         private static void AddPlayerSettingsSymbols(SortedSet<string> symbols)
         {
-            foreach (BuildTargetGroup group in Enum.GetValues(typeof(BuildTargetGroup)))
+            foreach (NamedBuildTarget target in s_NamedBuildTargets)
             {
-                if (group == BuildTargetGroup.Unknown || IsObsolete(group)) continue;
-
                 try
                 {
-                    AddSymbols(symbols, PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.FromBuildTargetGroup(group)));
+                    AddSymbols(symbols, PlayerSettings.GetScriptingDefineSymbols(target));
                 }
                 catch (ArgumentException)
                 {
-                    // Groups without a named build target (no module installed or not supported) have no symbols.
+                    // Targets that are not supported by this Editor have no symbols.
                 }
             }
-
-            AddSymbols(symbols, PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Server));
         }
 
         private static void AddBuildProfileSymbols(SortedSet<string> symbols)
@@ -86,8 +91,5 @@ namespace GirikGarg.LoggingUtility.Editor
                 if (GGLogCSharpSyntax.IsValidDefineSymbol(symbol)) symbols.Add(symbol);
             }
         }
-
-        private static bool IsObsolete(BuildTargetGroup group) =>
-            typeof(BuildTargetGroup).GetField(group.ToString())?.IsDefined(typeof(ObsoleteAttribute), false) ?? true;
     }
 }

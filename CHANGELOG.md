@@ -2,6 +2,25 @@
 
 All notable changes to this package are documented in this file.
 
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.1.0] - 2026-12-08
+
+### Added
+
+- Edit Mode tests for the switch rows and for category name validation.
+
+### Changed
+
+- **All Logging** and **GGLog Enabled** are now rows of the stripping grid instead of separate toggles in **General**, so their defaults can follow **Always**, **Development Build**, or define symbols. Existing settings are migrated automatically: the old values move to the **Always** column.
+- `GGLogSettings.AllLoggingEnabledByDefault` and `GGLogSettings.EnabledByDefault` are obsolete. Use `AlwaysColumn.SetChecked(GGLogSwitch.AllLogging, value)` and `AlwaysColumn.SetChecked(GGLogSwitch.GGLogEnabled, value)`.
+- The `LogException` header is now `[Category] message`; the exception type still appears in the full exception logged right after it.
+- Define symbol discovery reads a fixed list of build targets instead of enumerating `BuildTargetGroup`, so the package no longer uses reflection anywhere.
+
+### Fixed
+
+- Typing an invalid category name, such as one with a space, could freeze the Editor. Invalid names are no longer saved: the field turns red, an error explains the problem and suggests a valid name, and the category keeps its last valid name until the edit is fixed or discarded.
+
 ## [1.0.0]
 
 ### Added
