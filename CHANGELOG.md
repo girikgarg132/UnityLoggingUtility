@@ -4,6 +4,12 @@ All notable changes to this package are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Renamed `LICENSE` to `LICENSE.md` and added its `LICENSE.md.meta` file. The license `.meta` file is no longer listed in `.gitignore`, so it is shipped with the package. This change was made to remove the frequent Unity errors about the license file having no `.meta` file in an immutable package folder.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added

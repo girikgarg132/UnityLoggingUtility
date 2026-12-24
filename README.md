@@ -220,4 +220,4 @@ This tool was designed and built by Girik Garg. An AI coding assistant (Claude, 
 
 ## License
 
-MIT © Girik Garg. See [LICENSE](LICENSE).
+MIT © Girik Garg. See [LICENSE](LICENSE.md).
